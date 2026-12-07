@@ -19,10 +19,11 @@ Design guidance:
 
 from __future__ import annotations
 
+import string
 from dataclasses import dataclass
 
-from .automata import NFA
-from .automata import EPS
+from .automata import NFA, EPS
+
 
 class RegexSyntaxError(ValueError):
     """Raised for malformed regular expressions."""
@@ -30,206 +31,176 @@ class RegexSyntaxError(ValueError):
 
 @dataclass
 class _Node:
-    """Suggested AST node. You may use your own representation."""
-
     kind: str  # 'literal' | 'class' | 'union' | 'concat' | 'plus'
     value: str = ""
     children: list["_Node"] | None = None
 
-#Todo A2
-def parse(regex: str) -> _Node:
-    """Convert a regular expression into an AST."""
 
-    if not isinstance(regex, str) or not regex:
+_CLASSES = {
+    "letter": string.ascii_lowercase + string.ascii_uppercase,
+    "digit": string.digits,
+}
+
+
+
+def parse(regex: str) -> _Node:
+    """Parse a regex string into an AST. Raise RegexSyntaxError on bad input."""
+    if not isinstance(regex, str) or regex == "":
         raise RegexSyntaxError("Empty regex")
 
     pos = 0
+    n = len(regex)
 
-    def expression():
+    def union() -> _Node:
         nonlocal pos
-
-        left = sequence()
-
-        while pos < len(regex) and regex[pos] == "|":
+        branches = [concat()]
+        while pos < n and regex[pos] == "|":
             pos += 1
-            right = sequence()
-            left = _Node("union", children=[left, right])
+            branches.append(concat())
+        return branches[0] if len(branches) == 1 else _Node("union", children=branches)
 
-        return left
+    def concat() -> _Node:
+        parts = []
+        while pos < n and regex[pos] not in ")|":
+            parts.append(star())
+        if not parts:
+            raise RegexSyntaxError(f"Empty expression at position {pos}")
+        return parts[0] if len(parts) == 1 else _Node("concat", children=parts)
 
-    def sequence():
+    def star() -> _Node:
         nonlocal pos
-
-        nodes = []
-
-        while pos < len(regex) and regex[pos] not in ")|":
-            nodes.append(repetition())
-
-        if not nodes:
-            raise RegexSyntaxError("Missing expression")
-
-        node = nodes[0]
-
-        for next_node in nodes[1:]:
-            node = _Node("concat", children=[node, next_node])
-
-        return node
-
-    def repetition():
-        nonlocal pos
-
+        is_group = regex[pos] == "("          # '*' after a group = zero or more
         node = atom()
-
-        if pos < len(regex) and regex[pos] == "*":
+        kind = "star" if is_group else "plus"  # after a single atom = one or more
+        while pos < n and regex[pos] == "*":
             pos += 1
-            node = _Node("plus", children=[node])
-
+            node = _Node(kind, children=[node])
         return node
 
-    def atom():
+    def atom() -> _Node:
         nonlocal pos
+        c = regex[pos]
 
-        if pos >= len(regex):
-            raise RegexSyntaxError("Unexpected end of regex")
-
-        char = regex[pos]
-
-        if char == "(":
+        if c == "(":
             pos += 1
-            node = expression()
-
-            if pos >= len(regex) or regex[pos] != ")":
+            inner = union()
+            if pos >= n or regex[pos] != ")":
                 raise RegexSyntaxError("Unbalanced parentheses")
-
             pos += 1
-            return node
+            return inner
 
-        if char == "\\":
-            pos += 1
+        if c == ")":
+            raise RegexSyntaxError("Unbalanced parentheses")
 
-            if pos >= len(regex):
-                raise RegexSyntaxError("Invalid escape")
+        if c == "*":
+            raise RegexSyntaxError(f"Nothing to repeat at position {pos}")
 
-            char = regex[pos]
-            pos += 1
-            return _Node("literal", value=char)
+        if c == "\\":
+            if pos + 1 >= n:
+                raise RegexSyntaxError("Dangling escape at end of regex")
+            lit = regex[pos + 1]
+            pos += 2
+            return _Node("literal", value=lit)
 
-        if char == "<":
-            if regex.startswith("<letter>", pos):
-                pos += len("<letter>")
-                return _Node("class", value="letter")
-
-            if regex.startswith("<digit>", pos):
-                pos += len("<digit>")
-                return _Node("class", value="digit")
-
-            # A standalone < can also be a literal operator.
-            if ">" in regex[pos + 1:]:
-                raise RegexSyntaxError("Unknown shorthand")
-
-        if char in "|)*":
-            raise RegexSyntaxError("Unexpected operator")
+        if c == "<":
+            end = regex.find(">", pos)
+            name = regex[pos + 1:end] if end != -1 else ""
+            if name.isalpha():                      # looks like <name>
+                if name not in _CLASSES:
+                    raise RegexSyntaxError(f"Unknown shorthand class <{name}>")
+                pos = end + 1
+                return _Node("class", value=name)
+            pos += 1                                # plain '<' operator char
+            return _Node("literal", value="<")
 
         pos += 1
-        return _Node("literal", value=char)
+        return _Node("literal", value=c)
 
-    result = expression()
+    tree = union()
+    if pos != n:                                    # leftover ')' etc.
+        raise RegexSyntaxError(f"Unexpected character at position {pos}")
+    return tree
 
-    if pos != len(regex):
-        raise RegexSyntaxError("Invalid regex")
 
-    return result
 
-#Todo A2
-def compile_regex(regex: str) -> NFA:
-    """Compile a regex into an NFA using Thompson's construction."""
+class _Builder:
+    def __init__(self):
+        self.count = 0
+        self.edges: list[tuple[int, object, int]] = []   # (src, symbol|EPS, dst)
 
-    tree = parse(regex)
-    nfa = NFA()
-    next_state = 0
+    def state(self) -> int:
+        self.count += 1
+        return self.count - 1
 
-    def new_state():
-        nonlocal next_state
+    def edge(self, a, sym, b):
+        self.edges.append((a, sym, b))
 
-        state = next_state
-        next_state += 1
-
-        nfa.states.add(state)
-        nfa.transitions[state] = {}
-
-        return state
-
-    def add_edge(start, symbol, end):
-        if symbol not in nfa.transitions[start]:
-            nfa.transitions[start][symbol] = set()
-
-        nfa.transitions[start][symbol].add(end)
-
-        if symbol != EPS:
-            nfa.alphabet.add(symbol)
-
-    def build(node):
+    def build(self, node: _Node) -> tuple[int, int]:
+        """Return (start, accept) of the fragment for this node."""
         if node.kind == "literal":
-            start = new_state()
-            end = new_state()
-
-            add_edge(start, node.value, end)
-            return start, end
+            s, t = self.state(), self.state()
+            self.edge(s, node.value, t)
+            return s, t
 
         if node.kind == "class":
-            start = new_state()
-            end = new_state()
-
-            if node.value == "digit":
-                chars = "0123456789"
-            else:
-                chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
-
-            for char in chars:
-                add_edge(start, char, end)
-
-            return start, end
+            s, t = self.state(), self.state()
+            for ch in _CLASSES[node.value]:
+                self.edge(s, ch, t)
+            return s, t
 
         if node.kind == "concat":
-            left_start, left_end = build(node.children[0])
-            right_start, right_end = build(node.children[1])
-
-            add_edge(left_end, EPS, right_start)
-
-            return left_start, right_end
+            start, acc = self.build(node.children[0])
+            for child in node.children[1:]:
+                s2, a2 = self.build(child)
+                self.edge(acc, EPS, s2)
+                acc = a2
+            return start, acc
 
         if node.kind == "union":
-            start = new_state()
-            end = new_state()
+            s, t = self.state(), self.state()
+            for child in node.children:
+                cs, ca = self.build(child)
+                self.edge(s, EPS, cs)
+                self.edge(ca, EPS, t)
+            return s, t
 
-            left_start, left_end = build(node.children[0])
-            right_start, right_end = build(node.children[1])
+        if node.kind == "star":                      # (x)* : zero or more
+            s, t = self.state(), self.state()
+            cs, ca = self.build(node.children[0])
+            self.edge(s, EPS, cs)
+            self.edge(s, EPS, t)                     # skip: zero repetitions
+            self.edge(ca, EPS, cs)                   # loop back
+            self.edge(ca, EPS, t)
+            return s, t
+        
+        if node.kind == "plus":                      # a+ : at least one a
+            s, t = self.state(), self.state()
+            cs, ca = self.build(node.children[0])
+            self.edge(s, EPS, cs)
+            self.edge(ca, EPS, cs)                   # loop back for more
+            self.edge(ca, EPS, t)
+            return s, t
 
-            add_edge(start, EPS, left_start)
-            add_edge(start, EPS, right_start)
+        raise RegexSyntaxError(f"Unknown node kind {node.kind}")
 
-            add_edge(left_end, EPS, end)
-            add_edge(right_end, EPS, end)
 
-            return start, end
-
-        if node.kind == "plus":
-            start = new_state()
-            end = new_state()
-
-            inner_start, inner_end = build(node.children[0])
-
-            add_edge(start, EPS, inner_start)
-            add_edge(inner_end, EPS, inner_start)
-            add_edge(inner_end, EPS, end)
-
-            return start, end
-
-        raise RegexSyntaxError("Unknown AST node")
-
-    start, end = build(tree)
-
+def _to_nfa(b: _Builder, start: int, accept: int) -> NFA:
+    """Fill the NFA dataclass directly (states 0..count-1)."""
+    nfa = NFA()
+    nfa.states = set(range(b.count))
     nfa.start = start
-    nfa.accepts = {end}
-
+    nfa.accepts = {accept}                      # exactly one accept state
+    nfa.transitions = {s: {} for s in nfa.states}
+    for src, sym, dst in b.edges:
+        nfa.transitions[src].setdefault(sym, set()).add(dst)
+        if sym != EPS:
+            nfa.alphabet.add(sym)               # alphabet excludes EPS
     return nfa
+
+
+def compile_regex(regex: str) -> NFA:
+    """Compile a regex string to an NFA with one start and one accept state."""
+    tree = parse(regex)
+    b = _Builder()
+    start, accept = b.build(tree)
+    return _to_nfa(b, start, accept)
