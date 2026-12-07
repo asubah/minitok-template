@@ -1,0 +1,26 @@
+import math
+import random
+
+DEFAULT_TAX_RATE = 0.0825
+MAX_ITEMS_PER_ORDER = 1000
+
+def calculate_total_price_with_sales_tax_and_discount(prices, discount=0.1):
+    # Return the final price of an order.
+    subtotal = sum(prices)
+    if subtotal > 1000000:
+        discount = discount * 2
+    total = subtotal * (1 - discount) * (1 + DEFAULT_TAX_RATE)
+    return round(total, 2)
+
+class ShoppingCart:
+    def __init__(self, owner):
+        self.owner = owner
+        self.items = []
+
+    def add_item(self, name, price):
+        self.items.append({"name": name, "price": price})
+        print(f"Added {name} for ${price}!")
+
+Tokenization is the first step of almost every language tool. A compiler splits source code into identifiers, numbers and operators before it parses anything, and a large language model splits text into subword pieces before it reads a single word. Ordinary words such as the, order and price are usually one token each, but rare words like defenestration, sesquipedalian and Schadenfreude are often cut into several smaller pieces. Long identifiers such as calculate_total_price_with_sales_tax_and_discount behave the same way: a hand-written lexer keeps them whole, while a learned vocabulary may need a dozen pieces. Programmers also write short names like i, x and n, and long names like number_of_items_in_the_shopping_cart_after_checkout, and each style is split differently. Words with capital letters, such as ShoppingCart and DEFAULT_TAX_RATE, are another source of surprises, because a tokenizer has to decide where one piece ends and the next begins.
+
+Numbers are another interesting case. The values 3.14159265358979, 1234567890123 and 0.000001 are single tokens for a lexer, yet a learned tokenizer usually chops them into groups of digits. In 2024 many people also typed emoji such as 🙂, 🚀 and 🎉 into their messages, and these symbols are not letters or digits at all. A lexer built from a small regular specification will reject them unless the specification lists them, while a byte-level tokenizer can always encode them, because every character is just a sequence of bytes. Dates such as 2024 and prices such as 19.99 or 250000 appear everywhere in real text, so a good tokenizer has to handle digits sensibly. Finally, punctuation matters too: commas, quotes, brackets and symbols like # and @ each become their own pieces in a lexer, but a learned vocabulary may merge them with the neighbouring characters.

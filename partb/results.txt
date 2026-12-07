@@ -1,0 +1,55 @@
+Corpus: 2449 characters, 2458 bytes, 27 lines  (Part B needs >= 2048 bytes)
+
+== Part A tokenizer (regex -> NFA -> DFA, maximal munch) ==
+token classes in spec : 6  (DFA states: 48)
+distinct lexemes seen : 227
+tokens on corpus      : 463  (5.29 chars/token)
+tokens by class       : {'FLOAT': 5, 'IDENT': 335, 'INT': 10, 'OP': 17, 'PUNCT': 93, 'UNK': 3}
+unmatched characters  : 3  ['🙂', '🚀', '🎉']
+
+== Scratch BPE (bonus), 200 merges trained on the corpus ==
+first 10 merges      : ␣+␣, ␣+a, e+␣, e+r, s+␣, t+h, ,+␣, i+n, n+d, t+o
+tokens on corpus     : 1095  (2.24 chars/token)
+
+== tiktoken (cl100k_base) ==
+vocabulary size       : 100277
+distinct tokens used  : 302
+tokens on corpus      : 550  (4.45 chars/token)
+
+== Same corpus, side by side ==
+tokenizer                   tokens   chars/token
+Part A (lexer)                 463          5.29
+scratch BPE (trained here)    1095          2.24
+tiktoken cl100k_base           550          4.45
+
+Held-out check: BPE trained on the first 60% of the corpus, evaluated on the last 40% (980 chars)
+  scratch BPE: 604 tokens   tiktoken: 216 tokens
+
+== Probe strings: Part A vs tiktoken vs scratch BPE ==
+[rare word] 'defenestration'
+   Part A  :  1 tokens ['defenestration']
+   tiktoken:  4 tokens ['def', 'en', 'est', 'ration']
+   BPE     :  7 tokens ['def', 'en', 'es', 't', 'r', 'atio', 'n']
+[rare word] 'Schadenfreude'
+   Part A  :  1 tokens ['Schadenfreude']
+   tiktoken:  4 tokens ['Sch', 'aden', 'fre', 'ude']
+   BPE     :  8 tokens ['S', 'ch', 'a', 'den', 'f', 're', 'u', 'de']
+[long identifier] 'calculate_total_price_with_sales_tax_and_discount'
+   Part A  :  1 tokens ['calculate_total_price_with_sales_tax_and_discount']
+   tiktoken:  8 tokens ['calculate', '_total', '_price', '_with', '_sales', '_tax', '_and', '_discount']
+   BPE     : 23 tokens ['c', 'al', 'c', 'ul', 'at', 'e', '_', 'total']
+[float number] '3.14159265358979'
+   Part A  :  1 tokens ['3.14159265358979']
+   tiktoken:  7 tokens ['3', '.', '141', '592', '653', '589', '79']
+   BPE     : 16 tokens ['3', '.', '1', '4', '1', '5', '9', '2']
+[long integer] '1234567890123'
+   Part A  :  1 tokens ['1234567890123']
+   tiktoken:  5 tokens ['123', '456', '789', '012', '3']
+   BPE     : 13 tokens ['1', '2', '3', '4', '5', '6', '7', '8']
+[emoji] '🙂🚀🎉'
+   Part A  :  3 tokens ['🙂', '🚀', '🎉']
+   tiktoken:  8 tokens ['<0xf09f>', '<0x9982>', '<0xf09f>', '<0x9a>', '<0x80>', '<0xf09f>', '<0x8e>', '<0x89>']
+   BPE     :  3 tokens ['🙂', '🚀', '🎉']
+
+Merge overlap: 48 of the first 200 scratch merges also appear among tiktoken's first 200 multi-character tokens
+   ['\\n\\n', '␣␣', '␣␣␣␣', '␣a', '␣al', '␣and', '␣b', '␣c', '␣m', '␣re', '␣s', '00', 'al', 'am', 'ame', 'an', 'and', 'ar', 'at', 'ch', 'de', 'em', 'en', 'er', 'ers']
